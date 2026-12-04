@@ -41,7 +41,7 @@ export function LanguageSwitch({ origin, size = "sm", className }: { origin: str
   const ref = useRef<HTMLDivElement>(null);
   useRefocus(origin, ref);
   return (
-    <div ref={ref} className={className} lang={lang}>
+    <div ref={ref} className={cx(size === "sm" && "[&_button]:px-2", className)} lang={lang}>
       <Segmented
         label={t("Ngôn ngữ giao diện")}
         size={size}
@@ -53,27 +53,26 @@ export function LanguageSwitch({ origin, size = "sm", className }: { origin: str
   );
 }
 
-/** Collapsed sidebar: one small button that flips between the two languages. */
+/** Collapsed sidebar: cycle through the interface languages. */
 export function LanguageToggle({ origin }: { origin: string }) {
   const lang = useUi((s) => s.snap?.settings.language ?? getLocale());
   const ref = useRef<HTMLDivElement>(null);
-  const next: Locale = lang === "vi" ? "en" : "vi";
+  const next = LOCALES[(LOCALES.findIndex(({ id }) => id === lang) + 1) % LOCALES.length]!;
   useEffect(() => {
     if (refocus !== origin) return;
     refocus = null;
     ref.current?.querySelector<HTMLElement>("button")?.focus();
   }, [origin]);
-  const nextLabel = LOCALES.find((l) => l.id === next)!.label;
   return (
     <div ref={ref}>
       <button
         type="button"
-        onClick={() => void chooseLanguage(next, origin)}
-        aria-label={t("Đổi ngôn ngữ sang {language}", { language: nextLabel })}
-        title={nextLabel}
+        onClick={() => void chooseLanguage(next.id, origin)}
+        aria-label={t("Đổi ngôn ngữ sang {language}", { language: next.label })}
+        title={next.label}
         className={cx("flex h-9 w-11 items-center justify-center rounded-[12px] text-xs font-semibold uppercase tracking-wide text-ink-2 transition-colors hover:bg-surface/60 hover:text-ink")}
       >
-        {lang}
+        {lang === "zh-CN" ? "中" : lang}
       </button>
     </div>
   );

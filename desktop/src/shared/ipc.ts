@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { REF_MAX_PER_JOB } from "./constants";
+import { LOCALES } from "./i18n";
 
 // IPC contract (spec §4.6). The main process validates every payload with these schemas; unknown commands are rejected (AC-SEC-02).
 
@@ -254,7 +255,7 @@ export const SETTINGS_VALIDATORS: Record<string, z.ZodTypeAny> = {
   lastRoute: z.string().max(300),
   closeToTrayExplained: z.boolean(),
   extendMaxSteps: z.number().int().min(1).max(60),
-  language: z.enum(["vi", "en"]),
+  language: z.enum(LOCALES.map(({ id }) => id)),
   updateCheck: z.boolean(),
 };
 

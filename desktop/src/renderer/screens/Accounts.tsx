@@ -197,7 +197,7 @@ function AccountCard({ account: a, proxy, sharedWith, highlight, onRename, onPro
       </header>
       <dl className="grid grid-cols-2 gap-3 text-sm">
         <div className="rounded-[12px] bg-ink/4 px-3 py-2">
-          <dt className="text-xs text-ink-2">Proxy</dt>
+          <dt className="text-xs text-ink-2">{t("Proxy")}</dt>
           <dd className="mt-0.5 flex items-center gap-1.5 truncate text-ink">
             {proxy ? (
               <>

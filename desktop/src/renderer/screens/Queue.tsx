@@ -298,7 +298,7 @@ export function Queue() {
               />
             </span>
             <span>{t("Kết quả")}</span>
-            <span>Prompt</span>
+            <span>{t("Prompt")}</span>
             <span>{t("Trạng thái")}</span>
             <span>{t("Tài khoản")}</span>
             <span>{t("Giờ")}</span>

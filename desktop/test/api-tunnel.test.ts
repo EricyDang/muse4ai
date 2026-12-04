@@ -56,7 +56,7 @@ afterEach(async () => {
   rigs = [];
 });
 
-function makeRig(o: { downloadBytes?: Buffer; processTable?: Map<number, string>; preinstall?: Buffer | null } = {}): Rig {
+function makeRig(o: { downloadBytes?: Buffer; processTable?: Map<number, string>; preinstall?: Buffer | null; download?: (attempt: number) => Response; spawnError?: 'busy' | 'missing' } = {}): Rig {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "muse-tunnel-"));
   const statuses: TunnelStatus[] = [];
   const spawns: Rig["spawns"] = [];
@@ -67,10 +67,12 @@ function makeRig(o: { downloadBytes?: Buffer; processTable?: Map<number, string>
   const binary = { url: "https://example.invalid/cloudflared.exe", sha256: BIN_SHA, bytes: BIN.length, file: "cloudflared-test.exe" };
   if (o.preinstall) fs.writeFileSync(path.join(dir, binary.file), o.preinstall);
   let pid = 4000;
+  let downloads = 0;
   const fakeFetch = (async (input: string | URL) => {
     const url = String(input);
     fetches.push(url);
     if (url === binary.url) {
+      if (o.download) return o.download(++downloads);
       const bytes = o.downloadBytes ?? BIN;
       return new Response(new Uint8Array(bytes), { status: 200, headers: { "content-length": String(bytes.length) } });
     }
@@ -86,7 +88,11 @@ function makeRig(o: { downloadBytes?: Buffer; processTable?: Map<number, string>
     log: () => undefined,
     onChange: (s) => statuses.push(s),
     spawn: ((cmd: string, args: string[], opts: { env: NodeJS.ProcessEnv }) => {
-      const child = new FakeChild(++pid);
+      if (o.spawnError === "busy") throw Object.assign(new Error("spawn EBUSY"), { code: "EBUSY" });
+      const child = new FakeChild(o.spawnError === "missing" ? 0 : ++pid);
+      if (o.spawnError === "missing") {
+        setImmediate(() => child.emit("error", Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" })));
+      }
       spawns.push({ cmd, args, env: opts.env, child });
       return child;
     }) as unknown as TunnelDeps["spawn"],
@@ -125,6 +131,28 @@ describe("pinned binary (R30)", () => {
     expect(r.t.getStatus().error).toMatch(/^Tệp đường hầm không khớp mã kiểm tra/);
     expect(fs.existsSync(r.t.exePath!)).toBe(false);
     expect(r.spawns).toHaveLength(0);
+  });
+
+  it("cancels an old download without keeping its writer or affecting the new download", async () => {
+    let releaseOld!: () => void;
+    const old = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(BIN.subarray(0, 4)));
+        releaseOld = () => controller.close();
+      },
+    });
+    const r = makeRig({
+      download: (attempt) => attempt === 1 ? new Response(old) : new Response(new Uint8Array(BIN)),
+    });
+    r.t.start({ mode: "quick", originPort: 47821 });
+    await until(() => fs.readdirSync(r.dir).some((f) => f.endsWith(".part")));
+    r.t.start({ mode: "quick", originPort: 47822 });
+    await until(() => r.t.getStatus().state === "online");
+    releaseOld();
+    await until(() => fs.readdirSync(r.dir).every((f) => !f.endsWith(".part")));
+    expect(r.spawns).toHaveLength(1);
+    expect(r.spawns[0].args.at(-1)).toBe("http://127.0.0.1:47822");
+    expect(fs.readFileSync(r.t.exePath!)).toEqual(BIN);
   });
 
   it("a download with the wrong hash is discarded; nothing is written or run", async () => {
@@ -192,6 +220,19 @@ describe("quick tunnel run", () => {
     await until(() => r.spawns.length === before + 1 && r.t.getStatus().state === "online");
   });
 
+  it("reports a busy local executable before trying to contact Cloudflare", async () => {
+    const r = makeRig({ preinstall: BIN, spawnError: "busy" });
+    r.t.start({ mode: "quick", originPort: 47821 });
+    await until(() => r.statuses.some((s) => s.state === "retrying" && s.error === TUNNEL_MSG.binaryBusy));
+    expect(r.fetches).toEqual([]);
+  });
+
+  it("reports an asynchronous spawn error as a local start failure", async () => {
+    const r = makeRig({ preinstall: BIN, spawnError: "missing" });
+    r.t.start({ mode: "quick", originPort: 47821 });
+    await until(() => r.statuses.some((s) => s.state === "retrying" && s.error === TUNNEL_MSG.spawn));
+  });
+
   it("no hostname from Cloudflare within the time limit → retrying with a clear reason", async () => {
     const r = makeRig();
     r.hostname.value = null;
@@ -201,12 +242,15 @@ describe("quick tunnel run", () => {
     expect(r.spawns[0].child.killed).toBeGreaterThan(0);
   });
 
-  it("stderr: Cloudflare refusing the quick tunnel is reported in words", async () => {
+  it.each([
+    "failed to request quick Tunnel: 429 Too Many Requests",
+    "quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed",
+  ])("reports Cloudflare provisioning refusal: %s", async (message) => {
     const r = makeRig();
     r.hostname.value = null;
     r.t.start({ mode: "quick", originPort: 47821 });
     await until(() => r.spawns.length === 1);
-    r.spawns[0].child.stderr.write("2026-10-27T01:00:00Z ERR failed to request quick Tunnel: 429 Too Many Requests\n");
+    r.spawns[0].child.stderr.write("2026-10-27T01:00:00Z ERR " + message + "\n");
     await until(() => r.t.getStatus().state === "retrying", 2000);
     expect(r.t.getStatus().error).toBe(TUNNEL_MSG.quickRefused);
   });

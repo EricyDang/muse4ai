@@ -103,6 +103,10 @@ body {
   overflow: hidden;
   user-select: none;
 }
+
+:root[lang="zh-CN"] body {
+  font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", var(--font-sans);
+}
 input,
 textarea,
 [data-selectable] {

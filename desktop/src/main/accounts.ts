@@ -10,6 +10,7 @@ import type { AccountUi, LoginResult, ProxyCreds } from "./coordinator";
 import { WebPage } from "./webpage";
 import { shouldThrottlePage, shouldUnloadPage } from "./idlePages";
 import type { Proxy, Site } from "../shared/types";
+import { getLocale } from "../shared/i18n";
 import { classifyAuthMe } from "../shared/vibes";
 import type { ChannelPage } from "./adapter/muse/httpChannel";
 import { GW_PAGE_URL } from "./adapter/muse/httpProtocol";
@@ -154,7 +155,9 @@ export class AccountManager implements AccountUi {
     const s = session.fromPartition(`persist:acc-${accountId}`);
     if (!this.sessionOwner.has(s)) {
       this.sessionOwner.set(s, { kind: "account", id: accountId });
-      s.setUserAgent(CHROME_UA(process.versions.chrome), "en-US,en;q=0.9");
+      // Muse localizes the precision of Usage labels. Prefer the Chinese page in a Chinese installation.
+      const languages = getLocale() === "zh-CN" ? "zh-CN,zh,en-US,en" : "en-US,en";
+      s.setUserAgent(CHROME_UA(process.versions.chrome), languages);
       s.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
       s.setPermissionCheckHandler(() => false);
       s.on("will-download", (e) => e.preventDefault());

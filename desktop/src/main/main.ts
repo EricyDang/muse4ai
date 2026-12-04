@@ -538,7 +538,8 @@ async function boot(): Promise<void> {
     roamingDir: paths.roaming,
     layout: detectInstall(process.execPath, app.getVersion()),
     autoCheck: () => coord.settings().updateCheck,
-    locale: () => getLocale(),
+    // Published Windows installers offer English and Vietnamese.
+    locale: () => (getLocale() === "vi" ? "vi" : "en"),
     diskFree,
     inFlight: () => coord.inFlightCount(),
     spawnDetached: (file, args, opts) => {

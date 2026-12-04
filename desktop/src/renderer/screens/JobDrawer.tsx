@@ -193,7 +193,7 @@ export function JobDrawer() {
               <dl className="mt-3 grid grid-cols-[120px_1fr] gap-x-3 gap-y-1.5 text-sm">
                 <dt className="text-ink-2">{t("Loại")}</dt>
                 <dd className="text-ink">
-                  {job.kind === "chat" ? t("Hỏi đáp{value} · Muse", { value: job.referenceIds.length ? t(" · {referenceIdsCount} tệp đính kèm", { referenceIdsCount: job.referenceIds.length }) : "" }) : <>{job.kind === "image" ? t("Ảnh") : "Video"} · {job.operation === "extend" ? t("Kéo dài · lần {stepIndex}{value}", { stepIndex: job.stepIndex ?? 1, value: job.extendMode === "directive" ? t(" · Theo mô tả") : t(" · Tự động") }) : job.mode === "text" ? t("Từ chữ") : t("Từ ảnh")} · {siteName}</>}
+                  {job.kind === "chat" ? t("Hỏi đáp{value} · Muse", { value: job.referenceIds.length ? t(" · {referenceIdsCount} tệp đính kèm", { referenceIdsCount: job.referenceIds.length }) : "" }) : <>{job.kind === "image" ? t("Ảnh") : t("Video")} · {job.operation === "extend" ? t("Kéo dài · lần {stepIndex}{value}", { stepIndex: job.stepIndex ?? 1, value: job.extendMode === "directive" ? t(" · Theo mô tả") : t(" · Tự động") }) : job.mode === "text" ? t("Từ chữ") : t("Từ ảnh")} · {siteName}</>}
                 </dd>
                 {job.execPath && (
                   <>
@@ -212,7 +212,7 @@ export function JobDrawer() {
                   </>
                 )}
                 <dt className="text-ink-2">{t("Nguồn")}</dt>
-                <dd className="text-ink">{job.apiKeyId ? <ApiSourcePill apiKeyId={job.apiKeyId} /> : job.batchId ? t("Hàng loạt") : "Studio"}</dd>
+                <dd className="text-ink">{job.apiKeyId ? <ApiSourcePill apiKeyId={job.apiKeyId} /> : job.batchId ? t("Hàng loạt") : t("Studio")}</dd>
                 <dt className="text-ink-2">{t("Tài khoản")}</dt>
                 <dd className="flex items-center gap-2 text-ink">
                   {acc ? (

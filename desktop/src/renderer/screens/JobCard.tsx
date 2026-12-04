@@ -164,7 +164,7 @@ export const JobCard = memo(function JobCard({ job, account }: { job: JobItem; a
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-2">
             <span className="inline-flex items-center gap-1">
               {job.kind === "image" ? <ImageIcon className="size-3.5" aria-hidden /> : chat ? <MessageSquare className="size-3.5" aria-hidden /> : <Film className="size-3.5" aria-hidden />}
-              {job.kind === "image" ? t("Ảnh") : chat ? t("Hỏi đáp") : "Video"}
+              {job.kind === "image" ? t("Ảnh") : chat ? t("Hỏi đáp") : t("Video")}
             </span>
             <SitePill site={job.site} />
             {chat ? (

@@ -362,7 +362,7 @@ export function Composer({ centered = false }: { centered?: boolean }) {
             {(
               [
                 ["image", t("Ảnh"), ImageIcon],
-                ["video", "Video", Video],
+                ["video", t("Video"), Video],
                 ["chat", t("Hỏi đáp"), MessageSquare],
               ] as const
             ).map(([k, label, Icon]) => {
