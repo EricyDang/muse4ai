@@ -214,7 +214,7 @@ function TunnelState({ api }: { api: ApiStatus }) {
     return (
       <div className="flex flex-wrap items-center gap-3 rounded-md bg-danger-soft px-4 py-3">
         <AlertTriangle className="size-4 shrink-0 text-danger-ink" aria-hidden />
-        <span className="min-w-0 flex-1 text-sm text-ink">{cur.error}</span>
+        <span className="min-w-0 flex-1 text-sm text-ink">{t(cur.error)}</span>
         <Button size="sm" icon={<RefreshCw className="size-4" />} onClick={() => void act("api.retryTunnel")}>
           {t("Thử lại")}
         </Button>
@@ -239,7 +239,7 @@ function TunnelState({ api }: { api: ApiStatus }) {
           <div className="h-full rounded-full bg-accent transition-[width]" style={{ width: `${Math.round((cur.progress ?? 0) * 100)}%` }} />
         </div>
       )}
-      {cur.state === "retrying" && cur.error && <p className="text-sm text-ink-2">{cur.error}</p>}
+      {cur.state === "retrying" && cur.error && <p className="text-sm text-ink-2">{t(cur.error)}</p>}
     </div>
   );
 }

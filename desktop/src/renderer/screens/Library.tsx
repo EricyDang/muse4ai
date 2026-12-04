@@ -180,7 +180,7 @@ export function Library() {
             [
               ["all", t("Tất cả")],
               ["image", t("Ảnh")],
-              ["video", "Video"],
+              ["video", t("Video")],
             ] as const
           ).map(([k, l]) => (
             <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)} className={cx("h-full rounded-full px-3 text-sm font-medium", kind === k ? "bg-surface text-ink shadow-sm" : "text-ink-2 hover:text-ink")}>
@@ -232,7 +232,7 @@ export function Library() {
                   const sel = selected.has(a.id);
                   return (
                     <div key={a.id} className={cx("group relative overflow-hidden rounded-md bg-canvas-deep ring-1 transition-shadow", sel ? "ring-2 ring-accent" : "ring-line")} style={{ width: cell, height: cell }}>
-                      <button type="button" className="block size-full" onClick={(e) => (e.ctrlKey || e.shiftKey || selected.size ? toggle(a.id, e) : setState({ lightbox: { assetId: a.id, ids } }))} aria-label={`${a.kind === "video" ? "Video" : t("Ảnh")}: ${a.prompt.slice(0, 80)}`}>
+                      <button type="button" className="block size-full" onClick={(e) => (e.ctrlKey || e.shiftKey || selected.size ? toggle(a.id, e) : setState({ lightbox: { assetId: a.id, ids } }))} aria-label={`${a.kind === "video" ? t("Video") : t("Ảnh")}: ${a.prompt.slice(0, 80)}`}>
                         {a.missing ? (
                           <span className="flex size-full flex-col items-center justify-center gap-2 text-sm text-ink-2">
                             <AlertTriangle className="size-5 text-attention-ink" />{" "}{t("Không tìm thấy file")}
@@ -414,7 +414,7 @@ export function Lightbox() {
             <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-1.5 text-sm">
               <dt className="text-ink-2">{t("Loại")}</dt>
               <dd className="flex items-center gap-1.5 text-ink">
-                {asset.kind === "image" ? <><ImageIcon className="size-3.5" />{" "}{t("Ảnh")}</> : <><Film className="size-3.5" /> Video</>}
+                {asset.kind === "image" ? <><ImageIcon className="size-3.5" />{" "}{t("Ảnh")}</> : <><Film className="size-3.5" />{" "}{t("Video")}</>}
                 <SitePill site={asset.site} />
               </dd>
               {asset.stepIndex ? (

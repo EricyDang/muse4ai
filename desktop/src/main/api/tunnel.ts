@@ -1,5 +1,4 @@
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { BRAND } from "../../shared/brand";
@@ -15,7 +14,7 @@ import {
   type TunnelBinary,
 } from "../../shared/api/constants";
 import type { TunnelState, TunnelStatus } from "../../shared/types";
-import { childEnv as baseEnv, defaultProcessPath, freePort, samePath, sha256File } from "./childProc";
+import { childEnv as baseEnv, defaultProcessPath, downloadVerified, freePort, HashMismatchError, samePath, sha256File } from "./childProc";
 
 // R30 — cloudflared as a hidden child process of the app: pinned build + SHA-256, no service, no machine config,
 // token only in the child's environment, "online" only after the public URL answers with our instance id.
@@ -60,6 +59,8 @@ export const TUNNEL_MSG = {
   download: "Không tải được chương trình đường hầm (cloudflared) — kiểm tra mạng rồi bấm Thử lại",
   unsupported: "Máy này chưa hỗ trợ đường hầm Cloudflare",
   noEdge: "Không nối được tới Cloudflare — mạng có thể chặn kết nối ra ngoài (cổng 7844)",
+  binaryBusy: "Tệp cloudflared đang được sử dụng — hãy khởi động lại ứng dụng rồi thử lại",
+  spawn: "Không chạy được chương trình đường hầm (cloudflared) — bấm Thử lại",
   quickRefused: "Cloudflare từ chối tạo địa chỉ tạm thời (giới hạn) — thử lại sau ít phút",
   badToken: "Token đường hầm không hợp lệ — dán lại token từ Cloudflare",
   verify: "Đường hầm đã chạy nhưng địa chỉ công khai chưa trả lời đúng app — kiểm tra cấu hình tên miền",
@@ -254,50 +255,25 @@ export class TunnelManager {
       throw new Error(TUNNEL_MSG.hashMismatch);
     }
     this.set("downloading", { progress: 0, error: null });
-    const part = `${exe}.part`;
-    const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), TUNNEL_DOWNLOAD_TIMEOUT_MS);
     try {
-      const res = await this.d.fetch(b.url, { signal: ac.signal, redirect: "follow" });
-      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-      const total = Number(res.headers.get("content-length")) || b.bytes;
-      const h = createHash("sha256");
-      const out = fs.createWriteStream(part);
-      let got = 0;
-      let lastReport = 0;
-      const reader = res.body.getReader();
-      for (;;) {
-        if (gen !== this.gen) throw new Error("cancelled");
-        const { done, value } = await reader.read();
-        if (done) break;
-        h.update(value);
-        got += value.length;
-        if (!out.write(value)) await new Promise((r) => out.once("drain", r));
-        const now = Date.now();
-        if (now - lastReport > 250) {
-          lastReport = now;
-          this.set("downloading", { progress: Math.min(1, got / total) });
-        }
-      }
-      await new Promise<void>((resolve, reject) => out.end((e?: Error | null) => (e ? reject(e) : resolve())));
-      const digest = h.digest("hex");
-      if (digest !== b.sha256) {
-        fs.rmSync(part, { force: true });
-        this.d.log("warn", "downloaded tunnel binary hash mismatch", { expected: b.sha256, actual: digest, bytes: got });
-        throw new Error(TUNNEL_MSG.hashMismatch);
-      }
-      fs.renameSync(part, exe);
+      const got = await downloadVerified({
+        url: b.url, dest: exe, sha256: b.sha256, expectedBytes: b.bytes,
+        timeoutMs: TUNNEL_DOWNLOAD_TIMEOUT_MS, fetch: this.d.fetch,
+        cancelled: () => gen !== this.gen,
+        onProgress: (progress) => this.set("downloading", { progress }),
+      });
       if (process.platform !== "win32") fs.chmodSync(exe, 0o755);
       this.d.log("info", "tunnel binary downloaded and verified", { bytes: got });
       return exe;
     } catch (e) {
-      fs.rmSync(part, { force: true });
+      if (e instanceof HashMismatchError) {
+        this.d.log("warn", "downloaded tunnel binary hash mismatch", { expected: e.expected, actual: e.actual });
+        throw new Error(TUNNEL_MSG.hashMismatch);
+      }
       const msg = (e as Error).message;
-      if (msg === TUNNEL_MSG.hashMismatch || msg === "cancelled") throw e;
+      if (msg === "cancelled") throw e;
       this.d.log("warn", "tunnel download failed", { error: msg });
       throw new Error(TUNNEL_MSG.download);
-    } finally {
-      clearTimeout(timer);
     }
   }
 
@@ -331,8 +307,7 @@ export class TunnelManager {
     try {
       child = (this.d.spawn ?? nodeSpawn)(exe, args, { windowsHide: true, shell: false, env: childEnv(run.mode === "named" ? run.token : undefined), stdio: ["ignore", "pipe", "pipe"] });
     } catch (e) {
-      this.d.log("error", "tunnel spawn failed", { error: String(e) });
-      return this.failed(gen, TUNNEL_MSG.noEdge);
+      return this.spawnFailed(gen, e);
     }
     this.child = child;
     if (child.pid) fs.writeFileSync(this.pidFile, JSON.stringify({ pid: child.pid, exe, startedAt: this.now() }));
@@ -349,10 +324,19 @@ export class TunnelManager {
     };
     child.stdout?.on("data", feed);
     child.stderr?.on("data", feed);
-    child.on("error", (e) => this.d.log("warn", "tunnel process error", { error: String(e) }));
+    child.on("error", (e) => {
+      if (this.child !== child || this.retiring.has(child) || gen !== this.gen) return;
+      if (child.pid) {
+        this.d.log("warn", "tunnel process error", { error: String(e) });
+        return;
+      }
+      this.child = null;
+      this.removePidFile();
+      this.spawnFailed(gen, e);
+    });
     child.on("exit", (code, signal) => {
-      if (this.child === child) this.child = null;
-      if (this.retiring.has(child) || gen !== this.gen) return;
+      if (this.child !== child || this.retiring.has(child) || gen !== this.gen) return;
+      this.child = null;
       this.stopHealth();
       this.d.log("warn", "tunnel process exited", { code, signal });
       this.removePidFile();
@@ -430,6 +414,12 @@ export class TunnelManager {
     tick();
   }
 
+  private spawnFailed(gen: number, error: unknown): void {
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    this.d.log("error", "tunnel spawn failed", { error: String(error), code });
+    this.failed(gen, code === "EBUSY" ? TUNNEL_MSG.binaryBusy : TUNNEL_MSG.spawn);
+  }
+
   private failed(gen: number, reason: string): void {
     if (gen !== this.gen) return;
     if (this.stableTimer) clearTimeout(this.stableTimer);
@@ -474,7 +464,7 @@ export class TunnelManager {
   private onStderr(raw: string): void {
     const line = raw.trim();
     if (!line) return;
-    if (/failed to (request|unmarshal) quick tunnel|429 Too Many Requests/i.test(line)) this.lastStderrError = TUNNEL_MSG.quickRefused;
+    if (/failed to (request|unmarshal) quick tunnel|quick tunnel provisioning failed|429 Too Many Requests/i.test(line)) this.lastStderrError = TUNNEL_MSG.quickRefused;
     else if (/Unauthorized|invalid tunnel secret|token is not valid|Provided Tunnel token/i.test(line)) this.lastStderrError = TUNNEL_MSG.badToken;
     else if (/failed to dial to edge|dial tcp .*7844|edge discovery: error/i.test(line)) this.lastStderrError = TUNNEL_MSG.noEdge;
     if (!this.hostname && this.run?.mode === "quick") {

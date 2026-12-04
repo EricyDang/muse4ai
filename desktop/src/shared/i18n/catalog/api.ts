@@ -97,10 +97,13 @@ export default {
   "Không tải được chương trình đường hầm (cloudflared) — kiểm tra mạng rồi bấm Thử lại": "Could not download the tunnel program (cloudflared) — check your network and click Retry",
   "Máy này chưa hỗ trợ đường hầm Cloudflare": "This computer does not support Cloudflare tunnels yet",
   "Không nối được tới Cloudflare — mạng có thể chặn kết nối ra ngoài (cổng 7844)": "Could not connect to Cloudflare — the network may block outbound connections (port 7844)",
+  "Tệp cloudflared đang được sử dụng — hãy khởi động lại ứng dụng rồi thử lại": "cloudflared is in use — restart the app, then retry",
+  "Không chạy được chương trình đường hầm (cloudflared) — bấm Thử lại": "Could not start the tunnel program (cloudflared) — click Retry",
   "Cloudflare từ chối tạo địa chỉ tạm thời (giới hạn) — thử lại sau ít phút": "Cloudflare refused to create a temporary address (rate limit) — retry in a few minutes",
   "Token đường hầm không hợp lệ — dán lại token từ Cloudflare": "Invalid tunnel token — paste the token from Cloudflare again",
   "Đường hầm đã chạy nhưng địa chỉ công khai chưa trả lời đúng app — kiểm tra cấu hình tên miền": "The tunnel is running but the public address is not responding with the correct app — check the domain configuration",
   "Đường hầm dừng 5 lần liên tiếp — bấm Thử lại": "The tunnel stopped 5 times in a row — click Retry",
+  "Đường hầm dừng 5 lần liên tiếp — bấm Thử lại ({reason})": "The tunnel stopped 5 times in a row — click Retry ({reason})",
   "Chưa nhập đủ token và tên miền cho đường hầm riêng": "Both token and domain are required for the named tunnel",
   "Mất kết nối, đang nối lại": "Connection lost, reconnecting",
   // shared/api/domain.ts

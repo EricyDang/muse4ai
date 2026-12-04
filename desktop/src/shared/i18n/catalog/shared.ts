@@ -167,6 +167,7 @@ export default {
   " · đặt lại {resetsOn}": " · resets {resetsOn}",
   "Hết hạn mức tuần (Muse báo {weeklyUsed} %){label}": "Weekly quota exhausted (Muse reports {weeklyUsed} %){label}",
   "{value} token còn lại": "{value} {value|token|tokens} remaining",
+  "Còn khoảng {value} token": "About {value} {value|token|tokens} remaining",
   "không hết hạn": "does not expire",
   "Sắp hết hạn mức tuần": "Weekly quota nearly exhausted",
   "Đang dùng token bổ sung": "Using additional tokens",

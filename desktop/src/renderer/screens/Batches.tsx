@@ -229,7 +229,7 @@ export function BatchEditor({ draft }: { draft?: Batch }) {
               onChange={(k) => setSettings((s) => ({ ...s, kind: k }))}
               options={[
                 { value: "image", label: t("Ảnh"), icon: <ImageIcon className="size-4" />, disabled: !!unsupported("image", settings.mode) },
-                { value: "video", label: "Video", icon: <Play className="size-4" />, disabled: !!unsupported("video", settings.mode) },
+                { value: "video", label: t("Video"), icon: <Play className="size-4" />, disabled: !!unsupported("video", settings.mode) },
               ]}
             />
             <Segmented
@@ -331,7 +331,7 @@ function RowsTable({ rows, onRemove }: { rows: BatchRow[]; onRemove: (line: numb
     <>
       <div className="grid h-10 shrink-0 grid-cols-[56px_1fr_90px_110px_60px_40px] items-center border-b border-line px-3 text-xs font-medium text-ink-2">
         <span>{t("Dòng")}</span>
-        <span>Prompt</span>
+        <span>{t("Prompt")}</span>
         <span>{t("Loại")}</span>
         <span>{t("Cách tạo")}</span>
         <span>{t("Lặp")}</span>
@@ -356,7 +356,7 @@ function RowsTable({ rows, onRemove }: { rows: BatchRow[]; onRemove: (line: numb
                     </span>
                   ) : null}
                 </span>
-                <span className="text-sm text-ink-2">{r.kind === "image" ? t("Ảnh") : "Video"}</span>
+                <span className="text-sm text-ink-2">{r.kind === "image" ? t("Ảnh") : t("Video")}</span>
                 <span className="text-sm text-ink-2">{r.mode === "text" ? t("Từ chữ") : t("Từ ảnh")}</span>
                 <span className="text-sm text-ink-2">{t("×{repeat}", { repeat: r.repeat })}</span>
                 <IconButton label={t("Bỏ dòng {line}", { line: r.line })} size="sm" onClick={() => onRemove(r.line)}>
@@ -456,7 +456,7 @@ export function BatchRun({ batch }: { batch: Batch }) {
       <div className="glass-card mb-5 mt-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg">
         <div className="grid h-10 shrink-0 grid-cols-[56px_1fr_150px_130px_90px_64px] items-center border-b border-line px-3 text-xs font-medium text-ink-2">
           <span>#</span>
-          <span>Prompt</span>
+          <span>{t("Prompt")}</span>
           <span>{t("Trạng thái")}</span>
           <span>{t("Tài khoản")}</span>
           <span className="text-right">{t("Thời gian")}</span>

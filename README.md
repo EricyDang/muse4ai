@@ -27,6 +27,8 @@ with no cloud middleman and no per-seat fee.
 
 ---
 
+无限画布二开接入与中文界面说明：[查看配置、启动与改动范围](docs/infinite-canvas-integration.md)。
+
 ## How it fits together
 
 ```text

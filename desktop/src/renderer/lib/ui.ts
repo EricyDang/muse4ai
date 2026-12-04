@@ -11,15 +11,19 @@ import { formatTime, formatUntil } from "@shared/format";
 import { JOB_LABEL } from "@shared/jobMachine";
 import { quotaView } from "@shared/quota";
 import type { Account, JobState } from "@shared/types";
-import { getLocale, t } from "@shared/i18n";
+import { getLocale, t, type Locale } from "@shared/i18n";
 
 export const AVATARS = [a0, a1, a2, a3, a4, a5, a6, a7];
 export const AVATAR_NAMES = ["Mây", "Sương", "Gió", "Nắng", "Mưa", "Sao", "Trăng", "Hoa"];
 /** The avatars' names in English. Kept out of the translation catalog: they double as suggested account names, and a
  * catalog entry would also rewrite an account called “Mây” inside stored messages (R121 keeps names verbatim). */
-const AVATAR_NAMES_EN = ["Cloud", "Mist", "Breeze", "Sunny", "Rain", "Star", "Moon", "Blossom"];
+const AVATAR_NAMES_BY_LOCALE: Record<Locale, string[]> = {
+  vi: AVATAR_NAMES,
+  en: ["Cloud", "Mist", "Breeze", "Sunny", "Rain", "Star", "Moon", "Blossom"],
+  "zh-CN": ["云朵", "晨雾", "微风", "晴天", "雨滴", "星星", "月亮", "花朵"],
+};
 /** Avatar names (labels and suggested account names) in the current UI language. */
-export const avatarNames = (): string[] => (getLocale() === "en" ? AVATAR_NAMES_EN : AVATAR_NAMES);
+export const avatarNames = (): string[] => AVATAR_NAMES_BY_LOCALE[getLocale()];
 
 export const JOB_TONE: Record<JobState, StatusTone> = {
   queued: "neutral",

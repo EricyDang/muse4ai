@@ -59,6 +59,30 @@ describe("AC-QTA-01: Usage panel → weekly + additional parts", () => {
     expect(zh.usedPercent).toBe(51);
     expect(zh.resetAt).toBe(local(2026, 11, 2));
   });
+  it("reads both parts of the Chinese Muse Usage panel and keeps the 208 亿 precision", () => {
+    const now = local(2026, 12, 4, 13);
+    const usage = [
+      "使用情况", "免费版", "周限额重置时间：12月4日", "已使用 100%",
+      "额外的使用额度", "从不过期", "已使用 0%（剩余 208 亿个词元）", "升级", "语言",
+    ].join("\n");
+    const q = parseQuota(usage, now);
+    expect(q).toMatchObject({
+      plan: "免费版", resetsOn: "12月4日", resetAt: local(2026, 12, 4), usedPercent: 100,
+      additional: {
+        usedPercent: 0, remainingLabel: "剩余 208 亿个词元", remainingApprox: 20_800_000_000, expiryLabel: "从不过期",
+      },
+    });
+    expect(quotaView(q, now).tier).toBe("additional");
+    expect(quotaBlock(q, now)).toBeNull();
+    expect(quotaPanelText(q, now, "zh-CN").additional).toBe("剩余 208 亿个词元 · 从不过期 · 已使用 0%");
+    expect(parseQuota(usage.replace("已使用 100%\n", ""), now).usedPercent).toBeUndefined();
+  });
+  it("does not invent additional precision when the English panel reports 20B", () => {
+    const q = parseQuota(REAL_USAGE.replace("5B tokens left", "20B tokens remaining"), NOW);
+    expect(q.additional?.remainingLabel).toBe("20B tokens remaining");
+    expect(q.additional?.remainingApprox).toBe(20_000_000_000);
+    expect(quotaPanelText(q, NOW, "zh-CN").additional).toBe("剩余约 200亿个词元 · 从不过期 · 已使用 0%");
+  });
   it("no additional part → additional = none; “100% used (0 tokens left)” → 0 left; “1.2M tokens left” → 1.2e6", () => {
     expect(parseQuota("Free plan\nWeekly limit resets on Nov 2\n100% used\nUpgrade", NOW).additional).toBeNull();
     expect(parseQuota("Free plan\nWeekly limit resets on Nov 2\n100% used\nAdditional tokens\n100% used (0 tokens left)", NOW).additional).toMatchObject({ usedPercent: 100, remainingApprox: 0 });

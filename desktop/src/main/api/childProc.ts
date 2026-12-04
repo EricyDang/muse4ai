@@ -1,7 +1,8 @@
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
+import { pipeline } from "node:stream/promises";
 
 // Shared plumbing for the helper programs the app runs as hidden children (cloudflared R30, Caddy R35):
 // pinned downloads, hash checks, minimal environment, bounded stop, PID + executable-path ownership.
@@ -13,7 +14,7 @@ export async function sha256File(file: string): Promise<string> {
   await new Promise<void>((resolve, reject) => {
     fs.createReadStream(file)
       .on("data", (c) => h.update(c))
-      .on("end", () => resolve())
+      .once("close", resolve)
       .on("error", reject);
   });
   return h.digest("hex");
@@ -180,7 +181,7 @@ export async function downloadVerified(o: {
   cancelled: () => boolean;
   onProgress: (p: number) => void;
 }): Promise<number> {
-  const part = `${o.dest}.part`;
+  const part = `${o.dest}.${randomUUID()}.part`;
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), o.timeoutMs);
   try {
@@ -188,27 +189,33 @@ export async function downloadVerified(o: {
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
     const total = Number(res.headers.get("content-length")) || o.expectedBytes;
     const h = createHash("sha256");
-    const out = fs.createWriteStream(part);
     let got = 0;
     let last = 0;
     const reader = res.body.getReader();
-    try {
-      for (;;) {
-        if (o.cancelled()) throw new Error("cancelled");
-        const { done, value } = await reader.read();
-        if (done) break;
-        h.update(value);
-        got += value.length;
-        if (!out.write(value)) await new Promise((r) => out.once("drain", r));
-        const now = Date.now();
-        if (now - last > 250) {
-          last = now;
-          o.onProgress(Math.min(1, got / total));
+    async function* chunks() {
+      try {
+        for (;;) {
+          if (o.cancelled()) throw new Error("cancelled");
+          const { done, value } = await reader.read();
+          if (o.cancelled()) throw new Error("cancelled");
+          if (done) return;
+          h.update(value);
+          got += value.length;
+          const now = Date.now();
+          if (now - last > 250) {
+            last = now;
+            o.onProgress(Math.min(1, got / total));
+          }
+          yield value;
         }
+      } finally {
+        void reader.cancel().catch(() => undefined);
+        reader.releaseLock();
       }
-    } finally {
-      await new Promise<void>((resolve) => out.end(() => resolve()));
     }
+    // Windows cannot start an executable until the writer has closed its handle.
+    await pipeline(chunks(), fs.createWriteStream(part, { flags: "wx" }), { signal: ac.signal });
+    if (o.cancelled()) throw new Error("cancelled");
     const digest = h.digest("hex");
     if (digest !== o.sha256) throw new HashMismatchError(o.sha256, digest);
     fs.renameSync(part, o.dest);

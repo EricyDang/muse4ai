@@ -8,6 +8,7 @@ import {
   QUOTA_STALE_MS,
 } from "./constants";
 import type { Quota } from "./types";
+import { tl, type Locale } from "./i18n";
 
 // Spec rev 8 §13 (R69–R76). Pure functions: no Electron, no clock of their own.
 
@@ -59,18 +60,19 @@ export function resetLabelToTime(label: string | null | undefined, now: number):
   return null;
 }
 
-/** “5B tokens left” → 5e9, “1.2M” → 1.2e6, “800K” → 8e5, “12,345 tokens left” → 12345, “0 tokens left” → 0. Approximate by design. */
+const TOKEN_UNITS: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9, t: 1e12, 万: 1e4, 萬: 1e4, 亿: 1e8, 億: 1e8 };
+
+/** “5B tokens left” → 5e9, “剩余 208 亿个词元” → 20.8e9. The count has the precision of the label. */
 export function parseTokenAmount(label: string | null | undefined): number | null {
   if (typeof label !== "string") return null;
-  const m = /(\d+(?:[.,]\d+)*)\s*([kmbt])?\b/i.exec(label.normalize("NFKC"));
+  const m = /(\d+(?:[.,]\d+)*)(?:\s*([万萬亿億]|[kmbt]\b))?/i.exec(label.normalize("NFKC"));
   if (!m) return null;
   const raw = m[1];
   const unit = (m[2] ?? "").toLowerCase();
   // “1,234,567” (thousands) vs “1.2” / “1,2” (decimal): commas followed by exactly three digits are separators.
   const num = /^\d{1,3}(?:,\d{3})+$/.test(raw) ? Number(raw.replace(/,/g, "")) : Number(raw.replace(",", "."));
   if (!Number.isFinite(num) || num < 0) return null;
-  const mult = unit === "k" ? 1e3 : unit === "m" ? 1e6 : unit === "b" ? 1e9 : unit === "t" ? 1e12 : 1;
-  return Math.round(num * mult);
+  return Math.round(num * (TOKEN_UNITS[unit] ?? 1));
 }
 
 export type AdditionalState = "none" | "unknown" | "available" | "exhausted";
@@ -214,17 +216,26 @@ export function failQuotaRead(prev: Quota | null | undefined, error: string, now
 
 // ------------------------------------------------------------------ display (R75)
 
-/** “5B tokens left” → “5B token còn lại”; unknown labels are kept verbatim. */
-export function additionalLeftText(label: string | null): string | null {
+const zhTokenAmount = new Intl.NumberFormat("zh-CN", { notation: "compact", maximumSignificantDigits: 4 });
+
+/** Keep the balance as Muse reported it. A compact English balance has already been rounded. */
+export function additionalLeftText(label: string | null, locale?: Locale): string | null {
   if (!label) return null;
-  const m = /^\s*([\d.,]+\s*[KMBT]?)\s+tokens?\s+left\s*$/i.exec(label.normalize("NFKC"));
+  const m = /^\s*([\d.,]+\s*([KMBT])?)\s+tokens?\s+(?:left|remaining)\s*$/i.exec(label.normalize("NFKC"));
+  if (locale === "zh-CN" && m?.[2]) {
+    const shown = parseTokenAmount(m[1]);
+    if (shown !== null) {
+      const value = zhTokenAmount.format(shown);
+      return `Còn khoảng ${value} token`;
+    }
+  }
   return m ? `${m[1].replace(/\s+/g, "")} token còn lại` : label;
 }
 
 /** “Never expires” → “không hết hạn”; other labels verbatim. */
 export function additionalExpiryText(label: string | null): string | null {
   if (!label) return null;
-  return /^\s*never\s+expires?\s*$/i.test(label) ? "không hết hạn" : label;
+  return /^\s*(?:never\s+expires?|(?:永不|从不|從不)(?:過|过)期)\s*$/i.test(label) ? "không hết hạn" : label;
 }
 
 export const QUOTA_TIER_CHIP: Partial<Record<QuotaTier, string>> = {
@@ -257,7 +268,7 @@ export interface QuotaPanelText {
 }
 
 /** R75 — the text of the quota block on an account card (screens rev 8 §13). */
-export function quotaPanelText(q: Quota | null | undefined, now: number): QuotaPanelText {
+export function quotaPanelText(q: Quota | null | undefined, now: number, locale: Locale = "vi"): QuotaPanelText {
   const v = quotaView(q, now);
   const known = v.known ? q! : null;
   let weekly: string | null = null;
@@ -265,14 +276,14 @@ export function quotaPanelText(q: Quota | null | undefined, now: number): QuotaP
   if (known) {
     const reset = typeof known.resetAt === "number" ? dayMonth(known.resetAt) : known.resetsOn ?? null;
     weekly = `đã dùng ${v.weeklyUsed} %${reset ? ` · đặt lại ${reset}` : ""}`;
-    if (v.additional === "none") additional = "Không có";
-    else if (v.additional === "exhausted") additional = "Đã dùng hết";
-    else if (v.additional === "unknown") additional = "Chưa đọc được";
+    if (v.additional === "none") additional = tl(locale, "Không có");
+    else if (v.additional === "exhausted") additional = tl(locale, "Đã dùng hết");
+    else if (v.additional === "unknown") additional = tl(locale, "Chưa đọc được");
     else {
       const a = known.additional!;
       additional =
-        [additionalLeftText(a.remainingLabel), additionalExpiryText(a.expiryLabel), a.usedPercent !== null ? `đã dùng ${a.usedPercent} %` : null].filter(Boolean).join(" · ") ||
-        "Còn token bổ sung";
+        [additionalLeftText(a.remainingLabel, locale), additionalExpiryText(a.expiryLabel), a.usedPercent !== null ? `đã dùng ${a.usedPercent} %` : null].filter(Boolean).map((part) => tl(locale, part)).join(" · ") ||
+        tl(locale, "Còn token bổ sung");
     }
   }
   const error =

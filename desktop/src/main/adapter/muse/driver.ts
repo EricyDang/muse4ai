@@ -93,12 +93,20 @@ export function classifyLoadError(e: unknown): AdapterError {
   return new AdapterError("PRE_SUBMIT_TRANSIENT", `Không mở được Muse (${msg.slice(0, 80)})`);
 }
 
+// Muse can complete its gateway handshake with the VM status still UNKNOWN. In that case the web page
+// owns connection setup, and waitReady/send checks still gate every submission.
+function canUseMusePage(vmState: unknown): boolean {
+  return vmState == null || vmState === "UNKNOWN" || vmState === "RUNNING" || vmState === "DISABLED";
+}
+
 const READY_FN = `(sel, connecting) => {
   const ta = document.querySelector(sel.textarea);
-  const h = document.querySelector(sel.hydration);
+  const h = ta?.closest(sel.hydration) || document.querySelector(sel.hydration);
   const body = document.body ? document.body.innerText : "";
+  const editable = ta && ta.getClientRects().length > 0 && !ta.disabled && !ta.readOnly &&
+    !ta.closest('[inert], [aria-hidden="true"], [aria-disabled="true"]');
   return {
-    ready: document.readyState === "complete" && !!ta && !ta.disabled && (!h || h.getAttribute("data-hatch-shell-hydration-state") === "hydrated") && !body.includes(connecting),
+    ready: document.readyState === "complete" && !!editable && (!h || h.getAttribute("data-hatch-shell-hydration-state") === "hydrated") && !body.includes(connecting),
     login: !ta && !!document.querySelector(sel.loginInput),
     loginText: body.slice(0, 3000),
     hasBody: body.length > 50,
@@ -206,7 +214,7 @@ export class MuseDriver implements MuseAdapter {
   private async sessionInfo(): Promise<{ status: number; body: Record<string, unknown> | null }> {
     const code = js(
       `async (api, t) => { const c = new AbortController(); const tm = setTimeout(() => c.abort(), t);
-        try { const r = await fetch(api, { credentials: "include", redirect: "manual", signal: c.signal }); let b = null; try { b = await r.json(); } catch {} return { status: r.status, body: b }; }
+        try { const r = await fetch(api, { credentials: "include", redirect: "manual", cache: "no-store", signal: c.signal }); let b = null; try { b = await r.json(); } catch {} return { status: r.status, body: b }; }
         catch (e) { return { status: 0, body: { error: String(e) } }; } finally { clearTimeout(tm); } }`,
       MUSE.sessionApi,
       TIMEOUTS.sessionFetch,
@@ -231,7 +239,7 @@ export class MuseDriver implements MuseAdapter {
       // Not proven logged out — treat as transient so a healthy account is not disabled.
       throw new AdapterError("PRE_SUBMIT_TRANSIENT", `Muse chưa sẵn sàng (phiên ${info.status}${info.body?.status ? ` · ${String(info.body.status)}` : ""})`);
     }
-    if (info.body.vm_state !== "RUNNING" && info.body.vm_state !== "DISABLED" && typeof info.body.vm_id === "string") {
+    if (!canUseMusePage(info.body.vm_state) && typeof info.body.vm_id === "string") {
       await this.wake(String(info.body.vm_id), signal);
     }
   }
@@ -250,7 +258,7 @@ export class MuseDriver implements MuseAdapter {
     while (this.now() < until) {
       await this.wait(2000, signal);
       const s = await this.sessionInfo();
-      if (s.body?.vm_state === "RUNNING") return;
+      if (s.status === 200 && s.body?.status === "assigned" && canUseMusePage(s.body.vm_state)) return;
     }
     throw new AdapterError("PRE_SUBMIT_TRANSIENT", "Máy ảo Muse chưa khởi động xong");
   }
@@ -864,7 +872,8 @@ export function parseQuota(text: string, now: number): Quota {
   const extraAt = parts.findIndex((l) => TEXT.quotaExtra.test(l));
   const weekly = extraAt >= 0 ? parts.slice(0, extraAt) : parts;
   const weeklyText = weekly.join("\n");
-  const resetsOn = (TEXT.quotaReset.exec(weeklyText) ?? TEXT.quotaResetZh.exec(weeklyText))?.[1]?.trim();
+  const reset = TEXT.quotaReset.exec(weeklyText) ?? TEXT.quotaResetZh.exec(weeklyText);
+  const resetsOn = (reset?.[1] ?? reset?.[2])?.trim();
   const percentIn = (ls: string[]): number | undefined => {
     for (const l of ls) {
       const m = TEXT.quotaPercent.exec(l) ?? TEXT.quotaPercentZh.exec(l);

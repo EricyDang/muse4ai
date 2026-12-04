@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatBytes, formatDate, formatDateTime, formatNumber, formatUntil } from "../src/shared/format";
 import { DEFAULT_LOCALE, getLocale, localeFromAcceptLanguage, missingKeys, resolveStartLocale, setLocale, t, tc, tl } from "../src/shared/i18n";
+import { CATALOG, CHINESE_CATALOG } from "../src/shared/i18n/catalog";
+import { CSV_SAMPLE, parseCsv } from "../src/shared/batchParse";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -61,9 +63,46 @@ describe("AC-I18N-08 English is the default language", () => {
     expect(resolveStartLocale(repo.getSettings(defaultSettings("C:/lib")).language, "en")).toEqual({ locale: "vi", persist: false });
     db.close();
   });
-  it("the setting accepts only vi / en", () => {
+  it("the setting accepts supported interface languages", () => {
     expect(SETTINGS_VALIDATORS.language.safeParse("en").success).toBe(true);
+    expect(SETTINGS_VALIDATORS.language.safeParse("zh-CN").success).toBe(true);
     expect(SETTINGS_VALIDATORS.language.safeParse("fr").success).toBe(false);
+  });
+});
+
+describe("Simplified Chinese", () => {
+  it("covers the same catalog keys and preserves message parameters", () => {
+    expect(Object.keys(CHINESE_CATALOG).sort()).toEqual(Object.keys(CATALOG).sort());
+    const names = (message: string) => [...new Set([...message.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))].sort();
+    for (const [key, translation] of Object.entries(CHINESE_CATALOG)) {
+      expect(typeof translation, key).toBe("string");
+      const english = CATALOG[key];
+      if (typeof english === "string" && typeof translation === "string") {
+        expect(names(translation), key).toEqual(names(english));
+      }
+    }
+  });
+
+  it("restores a saved choice and translates the same stored message independently of English", () => {
+    expect(resolveStartLocale("zh-CN", "en")).toEqual({ locale: "zh-CN", persist: false });
+    expect(localeFromAcceptLanguage("fr, zh-Hans-CN;q=0.9, en;q=0.8")).toBe("zh-CN");
+    expect(localeFromAcceptLanguage("zh-TW, en;q=0.5")).toBe("en");
+    const message = "Muse chưa xong sau 12 phút";
+    expect(tl("en", message)).toBe("Muse has not finished after 12 minutes");
+    setLocale("zh-CN");
+    expect(t(message)).toBe("等待 12 分钟后，Muse 仍未完成");
+    expect(tc("nav", "Tài khoản")).toBe("账号管理");
+    expect(formatDate(new Date(2026, 10, 2).getTime())).toBe("2026年11月2日");
+  });
+
+  it("keeps the batch example's CSV schema and machine values intact", () => {
+    const original = parseCsv(CSV_SAMPLE);
+    const translated = parseCsv(tl("zh-CN", CSV_SAMPLE));
+    expect(translated[0]).toEqual(original[0]);
+    expect(translated.slice(1).map((row) => row.slice(1, 3).concat(row[4]))).toEqual(
+      original.slice(1).map((row) => row.slice(1, 3).concat(row[4])),
+    );
+    expect(translated[1][0]).toMatch(/[\u3400-\u9fff]/);
   });
 });
 

@@ -6,7 +6,7 @@ import { IconButton, Spinner } from "../components/ui";
 import { act } from "../lib/api";
 import { useNow } from "../lib/hooks";
 import { cx } from "../lib/ui";
-import { t } from "@shared/i18n";
+import { getLocale, t } from "@shared/i18n";
 
 // Screens rev 8 §13 — “Hạn mức Muse” on the account card (S07-quota-*; AC-QTA-01/02/11). Numbers as Muse shows them,
 // never a fake 0 % bar. The block keeps a fixed height while reading so the card does not jump.
@@ -20,12 +20,28 @@ const BAR: Record<QuotaView["tier"], string> = {
   exhausted: "bg-danger",
 };
 
+function QuotaMeter({ used, label, color, stale }: { used: number; label: string; color: string; stale: boolean }) {
+  const percent = Math.max(0, Math.min(100, used));
+  return (
+    <div
+      className="mt-1 h-1.5 overflow-hidden rounded-full bg-ink/8"
+      role="meter"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent}
+      aria-label={label}
+    >
+      <div className={cx("h-full rounded-full transition-[width] duration-300", color, stale && "opacity-50")} style={{ width: `${percent}%` }} />
+    </div>
+  );
+}
+
 export function QuotaPanel({ account: a }: { account: Account }) {
   const now = useNow(60_000);
   const [asking, setAsking] = useState(false);
   const v = quotaView(a.quota, now);
-  const raw = quotaPanelText(a.quota, now);
-  const cur = Object.fromEntries(Object.entries(raw).map(([k, val]) => [k, typeof val === "string" ? t(val) : val])) as typeof raw;
+  const raw = quotaPanelText(a.quota, now, getLocale());
+  const cur = Object.fromEntries(Object.entries(raw).map(([k, val]) => [k, k !== "additional" && typeof val === "string" ? t(val) : val])) as typeof raw;
   const reading = asking || !!a.quotaReading;
   const blocked = a.state === "limit_reached";
   const fromMuse = blocked && a.quota?.limitFrom === "muse";
@@ -37,15 +53,16 @@ export function QuotaPanel({ account: a }: { account: Account }) {
       setAsking(false);
     }
   };
-  const used = Math.max(0, Math.min(100, v.weeklyUsed ?? 0));
+  const additionalUsed = a.quota?.additional?.usedPercent;
+  const plan = /^Free plan$/i.test(a.quota?.plan ?? "") ? t("Gói miễn phí") : a.quota?.plan;
   return (
     <section className="rounded-[12px] bg-ink/4 px-3 py-2.5 text-sm" aria-label={t("Hạn mức Muse của {alias}", { alias: a.alias })} aria-busy={reading}>
       <div className="flex items-center gap-2">
         <Gauge className="size-4 shrink-0 text-ink-2" aria-hidden />
         <h3 className="text-xs font-medium text-ink-2">{t("Hạn mức Muse")}</h3>
-        {v.known && a.quota?.plan && (
-          <span className="truncate text-xs text-ink-3" title={a.quota.plan}>
-            · {a.quota.plan}
+        {v.known && plan && (
+          <span className="truncate text-xs text-ink-3" title={plan}>
+            · {plan}
           </span>
         )}
         <span className="flex-1" />
@@ -62,22 +79,28 @@ export function QuotaPanel({ account: a }: { account: Account }) {
                 {cur.weekly}
               </span>
             </div>
-            <div
-              className="mt-1 h-1.5 overflow-hidden rounded-full bg-ink/8"
-              role="meter"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={used}
-              aria-label={t("Hạn mức tuần đã dùng {weeklyUsed} %", { weeklyUsed: v.weeklyUsed })}
-            >
-              <div className={cx("h-full rounded-full transition-[width] duration-300", BAR[v.tier], v.stale && "opacity-50")} style={{ width: `${used}%` }} />
-            </div>
+            <QuotaMeter
+              used={v.weeklyUsed ?? 0}
+              label={t("Hạn mức tuần đã dùng {weeklyUsed} %", { weeklyUsed: v.weeklyUsed })}
+              color={BAR[v.tier]}
+              stale={v.stale}
+            />
           </div>
-          <div className="flex items-baseline justify-between gap-2 text-xs">
-            <span className="shrink-0 text-ink-2">{t("Token bổ sung")}</span>
-            <span className={cx("truncate", v.additional === "available" ? "text-ink" : "text-ink-2")} title={cur.additional ?? undefined}>
-              {cur.additional}
-            </span>
+          <div>
+            <div className="flex items-baseline justify-between gap-2 text-xs">
+              <span className="shrink-0 text-ink-2">{t("Token bổ sung")}</span>
+              <span className={cx("truncate", v.additional === "available" ? "text-ink" : "text-ink-2")} title={cur.additional ?? undefined}>
+                {cur.additional}
+              </span>
+            </div>
+            {additionalUsed != null && Number.isFinite(additionalUsed) && (
+              <QuotaMeter
+                used={additionalUsed}
+                label={t("Token bổ sung đã dùng {usedPercent} %", { usedPercent: additionalUsed })}
+                color={v.additional === "exhausted" ? "bg-danger" : "bg-accent"}
+                stale={v.stale}
+              />
+            )}
           </div>
         </div>
       ) : (

@@ -3,8 +3,9 @@ import { MuseDriver, pickSource, type PageCtl } from "../src/main/adapter/muse/d
 import { AdapterError } from "../src/main/adapter/types";
 
 // Scripted fake page: answers each in-page script by recognising what it asks for.
+type SessionReply = { status: number; body: Record<string, unknown> | null };
 interface Scene {
-  session?: { status: number; body: Record<string, unknown> | null };
+  session?: SessionReply | (() => SessionReply);
   ready?: boolean;
   login?: boolean;
   send?: "ready" | "disabled" | "no-button";
@@ -51,7 +52,14 @@ function fakePage(scene: Scene) {
     },
     eval: async <T,>(code: string): Promise<T> => {
       const r = (v: unknown) => v as T;
-      if (code.includes("/api/session")) return r(scene.session ?? { status: 200, body: { status: "assigned", vm_state: "RUNNING" } });
+      if (code.includes("/api/session")) {
+        log.push(code.includes("/api/session?vm_state=live") && code.includes('cache: "no-store"') ? "live session" : "session");
+        return r((typeof scene.session === "function" ? scene.session() : scene.session) ?? { status: 200, body: { status: "assigned", vm_state: "RUNNING" } });
+      }
+      if (code.includes("/api/hatch/vm/wake")) {
+        log.push("wake");
+        return r(200);
+      }
       if (code.includes("data-hatch-shell-hydration-state") && code.includes("hasTextarea")) return r({ ready: scene.ready ?? true, login: !!scene.login, loginText: "", hasBody: true, hasTextarea: true });
       if (code.includes("data-muse4ai-send")) return r(scene.send ?? "ready");
       if (code.includes("HTMLTextAreaElement.prototype")) {
@@ -122,6 +130,17 @@ describe("MuseDriver.checkSession", () => {
   it("403 means checkpoint / access restricted", async () => {
     await expect(mk({ session: { status: 403, body: null } }).d.checkSession()).rejects.toMatchObject({ cls: "CHECKPOINT" });
   });
+  it("uses the uncached live query and lets the website connect when VM status is unknown", async () => {
+    const m = mk({ session: { status: 200, body: { status: "assigned", vm_id: "vm-test", vm_state: "UNKNOWN" } } });
+    await expect(m.d.checkSession()).resolves.toBeUndefined();
+    expect(m.log).toEqual(["live session"]);
+  });
+  it("keeps the legacy wake for a suspended VM, then lets the website connect when the live state is unknown", async () => {
+    let reads = 0;
+    const m = mk({ session: () => ({ status: 200, body: { status: "assigned", vm_id: "vm-test", vm_state: reads++ ? "UNKNOWN" : "SUSPENDED" } }) });
+    await expect(m.d.checkSession()).resolves.toBeUndefined();
+    expect(m.log).toEqual(["live session", "wake", "live session"]);
+  });
   it("an unexpected answer without login proof is transient, not a logout", async () => {
     await expect(mk({ session: { status: 200, body: { status: "pending" } } }).d.checkSession()).rejects.toMatchObject({ cls: "PRE_SUBMIT_TRANSIENT" });
   });
@@ -133,6 +152,20 @@ describe("MuseDriver.submit", () => {
     const r = await m.d.submit(spec, hooks());
     expect(r.remoteRef).toBe("/thread/5f0c2a7e-1b2c-4d5e-8f90-1234567890ab");
     expect(m.clicks()).toBe(1);
+  });
+  it("sends once when an UNKNOWN VM state coexists with a usable Muse composer", async () => {
+    const m = mk({
+      session: { status: 200, body: { status: "assigned", vm_id: "vm-test", vm_state: "UNKNOWN" } },
+      states: [{ path: "/thread/5f0c2a7e-1b2c-4d5e-8f90-1234567890ab" }],
+    });
+    await expect(m.d.submit(spec, hooks())).resolves.toMatchObject({ remoteRef: expect.stringContaining("/thread/") });
+    expect(m.clicks()).toBe(1);
+    expect(m.log).not.toContain("wake");
+  });
+  it("does not submit when the webpage keeps Send disabled even if the account is assigned", async () => {
+    const m = mk({ session: { status: 200, body: { status: "assigned", vm_id: "vm-test", vm_state: "UNKNOWN" } }, send: "disabled" });
+    await expect(m.d.submit(spec, hooks())).rejects.toMatchObject({ cls: "PRE_SUBMIT_TRANSIENT" });
+    expect(m.clicks()).toBe(0);
   });
   it("a missing send button is a UI change and nothing is sent", async () => {
     const m = mk({ send: "no-button" });
